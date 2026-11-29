@@ -192,6 +192,19 @@ The browser smoke test copies its sample songs (Funk #49, Children Of The Sea,
 and the first song in a `DropD` folder) from this folder and skips the tests
 that need a song it cannot find.
 
+## Rights in the music
+
+guitarz is a player for **non-commercial academic use**. It claims no copyright
+in the songs it opens.
+
+- The songs in your music folder are very likely under copyright, owned by the
+  bands and writers who made them and their rights holders. That includes tabs
+  transcribed from recordings: they are transcriptions of someone else's work.
+- The GPL license of this repo covers the guitarz software only, never the music
+  it plays.
+- Keep songs out of this public repo (see above). The only songs committed here
+  are the original test tunes in `samples/`.
+
 ## Run
 
 As a managed background server (recommended day-to-day):
