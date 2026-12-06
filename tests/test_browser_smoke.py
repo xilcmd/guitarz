@@ -922,6 +922,91 @@ def test_sidebar_resize_handle(live_server):
     asyncio.run(scenario())
 
 
+#: iPad screens to emulate (iPad Air / 10th gen), in CSS pixels.
+IPAD = {
+    "portrait": {"width": 820, "height": 1180, "deviceScaleFactor": 2, "mobile": True},
+    "landscape": {"width": 1180, "height": 820, "deviceScaleFactor": 2, "mobile": True},
+}
+
+
+async def _tablet_layout(cdp) -> dict:
+    """Snapshot what a tablet user can reach: the bar, its controls, the score.
+
+    Returns:
+        Dict with the window size, the page's scroll width (sideways
+        overflow), the transport and main boxes, every transport control
+        that sits outside the screen, the smallest tap target in the bar
+        and the track rail, and the score viewport width.
+    """
+    return json.loads(await cdp.js("""(() => {
+        const box = (el) => { const r = el.getBoundingClientRect();
+            return {left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                    width: r.width, height: r.height}; };
+        const W = window.innerWidth;
+        const bar = document.getElementById('transport');
+        const shown = (els) => [...els].filter(el => el.offsetParent !== null);
+        const offscreen = shown(bar.querySelectorAll('button, select, input, #position'))
+            .filter(el => { const r = el.getBoundingClientRect();
+                return r.left < -1 || r.right > W + 1 || r.width === 0; })
+            .map(el => el.id || el.className);
+        const taps = shown(document.querySelectorAll(
+            '#transport button, #transport select, .track-row button, .rail-btn'))
+            .map(el => ({id: el.id || el.className, h: el.getBoundingClientRect().height}));
+        const smallest = taps.reduce((a, b) => (b.h < a.h ? b : a), {h: 1e9});
+        return JSON.stringify({
+            W, H: window.innerHeight,
+            scrollWidth: document.documentElement.scrollWidth,
+            bar: box(bar), main: box(document.getElementById('main')), offscreen,
+            soundfont: box(document.getElementById('soundfont')),
+            smallestTap: smallest,
+            viewport: document.getElementById('viewport').getBoundingClientRect().width,
+        });
+    })()"""))
+
+
+@pytest.mark.parametrize("orientation", ["portrait", "landscape"])
+def test_tablet_layout(live_server, orientation):
+    """On an iPad, every control is on screen and big enough to tap.
+
+    The desktop layout is one 52px row of controls; on an iPad that row
+    ran off the right edge, so the SoundFont menu and the controls after
+    it could not be reached, and the small buttons were hard to hit with
+    a finger. Spec, on an emulated iPad with touch, upright and sideways:
+    (1) nothing scrolls the page sideways; (2) every transport control,
+    the SoundFont menu included, is inside the screen — the bar wraps onto
+    a second line instead; (3) the score area starts under the bar and ends
+    at the bottom of the screen; (4) every button in the bar, the track
+    rail and the column's rail is at least 32px high (finger size); (5)
+    the score keeps most of the width with the column open, and nearly
+    all of it with the column collapsed.
+    """
+
+    async def scenario():
+        async with chrome_page("about:blank") as cdp:
+            await cdp.send("Emulation.setDeviceMetricsOverride", IPAD[orientation])
+            await cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+            await cdp.send("Page.navigate", {"url": _song_url(live_server)})
+            await wait_ready(cdp)
+            got = await _tablet_layout(cdp)
+
+            assert got["W"] == IPAD[orientation]["width"], got
+            assert got["scrollWidth"] <= got["W"], got
+            assert got["offscreen"] == [], got
+            assert got["soundfont"]["right"] <= got["W"] and got["soundfont"]["width"] > 0, got
+            assert got["main"]["top"] >= got["bar"]["bottom"] - 1, got
+            assert abs(got["main"]["bottom"] - got["H"]) <= 1, got
+            assert got["smallestTap"]["h"] >= 32, got
+            assert got["viewport"] >= got["W"] * 0.6, got
+
+            await cdp.js("document.getElementById('btn-sidebar-collapse').click()")
+            await asyncio.sleep(1)
+            shut = await _tablet_layout(cdp)
+            assert shut["viewport"] >= shut["W"] - 50, shut
+            assert shut["smallestTap"]["h"] >= 32, shut
+
+    asyncio.run(scenario())
+
+
 def test_space_bar_plays_after_mouse_click_but_presses_keyboard_focused_buttons(live_server):
     """Space plays/pauses after a mouse click; it presses a button reached by keyboard.
 
