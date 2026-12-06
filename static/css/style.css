@@ -21,14 +21,20 @@ html, body {
   overflow: hidden;
 }
 
+/* The bar takes the height it needs (one row on a wide screen, two on a
+   tablet) and #main fills the rest. 100dvh: the visible height on iPad,
+   where 100% can include the area under the browser's toolbars. */
+body { display: flex; flex-direction: column; height: 100dvh; }
+
 /* ---------- transport bar ---------- */
 
 #transport {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 52px;
-  padding: 0 14px;
+  flex-wrap: wrap;            /* narrow screens: a second row, never off-screen */
+  gap: 8px 10px;
+  min-height: 52px;
+  padding: 8px 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -91,8 +97,8 @@ html, body {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
-  min-width: 160px;
+  flex: 1 1 220px;
+  min-width: 220px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -118,7 +124,8 @@ html, body {
 
 #main {
   display: flex;
-  height: calc(100% - 52px);
+  flex: 1;
+  min-height: 0;
   position: relative; /* anchors the floating "peek" column */
 }
 
@@ -380,6 +387,24 @@ html, body {
 #fretboard .fb-hit { cursor: pointer; }
 #fretboard .fb-hit:hover { fill: rgba(255, 255, 255, 0.08); }
 .tbtn.small { padding: 3px 9px; font-size: 12px; }
+
+/* ---------- touch screens (iPad) ---------- */
+
+/* Finger-size targets: Apple's guide is 44pt; 36px keeps the bar to two
+   rows on an iPad while staying easy to hit. Hover-only details (peek)
+   do not apply; the rail's buttons still open the column. */
+@media (pointer: coarse) {
+  .tbtn, .tbtn.small, #soundfont, #library-source { min-height: 36px; }
+  #transpose-wrap .step { min-width: 36px; }
+  .track-row button { width: 36px; height: 32px; font-size: 12px; }
+  .track-row .vol { height: 24px; }
+  .rail-btn { width: 36px; height: 32px; }
+  #sidebar-rail { flex-basis: 44px; }
+  #main.sidebar-collapsed.sidebar-peek #sidebar { left: 44px; }
+  #sidebar-handle { flex-basis: 12px; }
+  #speed { width: 120px; height: 28px; }
+  #filelist li { padding: 9px 12px; }
+}
 
 /* alphaTab player chrome */
 .at-cursor-bar { background: rgba(232, 163, 61, 0.12); }
