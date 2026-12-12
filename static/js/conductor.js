@@ -23,6 +23,11 @@
    * @property {number} transpose - global playback transpose in semitones
    *           (audio only, ±12). With autoTranspose on, each song load sets
    *           it from the song's tuning; off, it persists across loads.
+   * @property {number} transposeWanted - the offset the user or the song's
+   *           tuning asked for; equals transpose unless it is held.
+   * @property {boolean} transposeHeld - true while a recording plays under
+   *           the tab (stems.js): transpose is then 0, because a recording
+   *           cannot be transposed and a transposed tab would clash with it.
    * @property {boolean} autoTranspose - derive transpose from each song's
    *           tuning on load (see tuningOffset); saved per browser.
    * @property {Set<number>} lyricTracks - indexes of tracks carrying lyrics;
@@ -37,6 +42,8 @@
     visible: new Set(),
     trackColors: new Map(),
     transpose: 0,
+    transposeWanted: 0,
+    transposeHeld: false,
     lyricTracks: new Set(),
     lyricTransplants: [],
     autoTranspose: true, // set from storage below, once its key is defined
@@ -275,12 +282,15 @@
    * The file travels as raw bytes (application/octet-stream) and is parsed
    * entirely in the browser; format detection (.gp vs .gp5) is alphaTab's.
    * Failures — network, HTTP, or parse — all land on the overlay so the user
-   * sees why the score didn't change.
+   * sees why the score didn't change. Every call first announces the song as
+   * a "guitarz:song" event (detail = file), so the stems module can drop the
+   * old recording and look for this song's one.
    *
    * @param {{name: string, path: string, local?: boolean}} file - library or hosted song.
    * @returns {Promise<void>} resolves once loading has been handed off.
    */
   async function loadFile(file) {
+    document.dispatchEvent(new CustomEvent("guitarz:song", { detail: file }));
     overlay("Loading " + file.name + " …");
     try {
       let buf;
@@ -388,7 +398,9 @@
    * @returns {number} the clamped offset actually in effect.
    */
   function applyTranspose(semitones) {
-    const clamped = Math.max(-TRANSPOSE_LIMIT, Math.min(TRANSPOSE_LIMIT, semitones));
+    const wanted = Math.max(-TRANSPOSE_LIMIT, Math.min(TRANSPOSE_LIMIT, semitones));
+    state.transposeWanted = wanted;
+    const clamped = state.transposeHeld ? 0 : wanted;
     state.transpose = clamped;
     if (state.score) {
       const pitched = state.score.tracks.filter((t) =>
@@ -398,6 +410,22 @@
     }
     document.dispatchEvent(new CustomEvent("guitarz:transpose", { detail: clamped }));
     return clamped;
+  }
+
+  /**
+   * Hold transpose at +0 while a recording plays under the tab, or release it.
+   *
+   * The requested value is kept (transposeWanted), so a song's auto
+   * transpose or the user's choice comes back when the hold ends. Announced
+   * as a "guitarz:transpose-held" event (detail = held) so the transport can
+   * lock its stepper.
+   *
+   * @param {boolean} held - true to hold at +0.
+   */
+  function holdTranspose(held) {
+    state.transposeHeld = held;
+    applyTranspose(state.transposeWanted);
+    document.dispatchEvent(new CustomEvent("guitarz:transpose-held", { detail: held }));
   }
 
   /**
@@ -649,6 +677,6 @@
 
   Guitarz.conductor = {
     siteUrl,
-    init, loadFile, overlay, state, applyTranspose, tuningOffset, setAutoTranspose,
+    init, loadFile, overlay, state, applyTranspose, holdTranspose, tuningOffset, setAutoTranspose,
   };
 })();

@@ -51,6 +51,9 @@ vanilla-JS frontend on alphaTab (score rendering + SoundFont playback).
 ## Layout
 
 - `guitarz/server.py` — FastAPI app factory (`create_app`), `/api/browse`, `/api/file`,
+  `/api/companion` + `/api/stem` (midiCVT `<song>.sync.json` / `<song>.stems/*.mp3`; `.stems`
+  folders hidden from browse; frontend `static/js/stems.js` syncs an <audio> element to
+  alphaTab ticks, because alphaTab's backing-track mode silences the synth),
   path-traversal guard, `EXTENSIONS` allowlist, `/api/soundfonts` catalog (scans
   `static/vendor/alphatab/soundfont/`; default preference in `DEFAULT_SOUNDFONTS`)
 - `guitarz/soundfonts.py` — known SoundFonts: labels and license files (stdlib only;

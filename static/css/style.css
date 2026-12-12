@@ -255,7 +255,7 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 
 #tracks { overflow-y: auto; flex: 1; }
 
-.track-row {
+.track-row, .stem-row {
   display: grid;
   grid-template-columns: 1fr auto auto auto;
   grid-template-areas: "name eye mute solo" "vol vol vol vol";
@@ -266,7 +266,7 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   border-left: 3px solid transparent; /* tinted per track by conductor.js */
 }
 
-.track-row .chip {
+.track-row .chip, .stem-row .chip {
   display: inline-block;
   width: 10px;
   height: 10px;
@@ -274,17 +274,17 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   margin-right: 6px;
   vertical-align: baseline;
 }
-.track-row .tname {
+.track-row .tname, .stem-row .tname {
   grid-area: name;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
 }
-.track-row .tname .perc { margin-left: 4px; }
-.track-row.hidden-track .tname { color: var(--text-dim); text-decoration: line-through; }
+.track-row .tname .perc, .stem-row .tname .perc { margin-left: 4px; }
+.track-row.hidden-track .tname, .stem-row.hidden-track .tname { color: var(--text-dim); text-decoration: line-through; }
 
-.track-row button {
+.track-row button, .stem-row button {
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -295,14 +295,14 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   font-weight: 700;
   cursor: pointer;
 }
-.track-row button:hover { border-color: var(--text-dim); }
-.track-row .btn-eye  { grid-area: eye; }
-.track-row .btn-mute { grid-area: mute; }
-.track-row .btn-solo { grid-area: solo; }
-.track-row .btn-mute.on { background: var(--mute); border-color: var(--mute); color: #fff; }
-.track-row .btn-solo.on { background: var(--solo); border-color: var(--solo); color: #17191d; }
+.track-row button:hover, .stem-row button:hover { border-color: var(--text-dim); }
+.track-row .btn-eye, .stem-row .btn-eye { grid-area: eye; }
+.track-row .btn-mute, .stem-row .btn-mute { grid-area: mute; }
+.track-row .btn-solo, .stem-row .btn-solo { grid-area: solo; }
+.track-row .btn-mute.on, .stem-row .btn-mute.on { background: var(--mute); border-color: var(--mute); color: #fff; }
+.track-row .btn-solo.on, .stem-row .btn-solo.on { background: var(--solo); border-color: var(--solo); color: #17191d; }
 
-.track-row .vol {
+.track-row .vol, .stem-row .vol {
   grid-area: vol;
   width: 100%;
   accent-color: var(--accent);
@@ -396,8 +396,8 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 @media (pointer: coarse) {
   .tbtn, .tbtn.small, #soundfont, #library-source { min-height: 36px; }
   #transpose-wrap .step { min-width: 36px; }
-  .track-row button { width: 36px; height: 32px; font-size: 12px; }
-  .track-row .vol { height: 24px; }
+  .track-row button, .stem-row button { width: 36px; height: 32px; font-size: 12px; }
+  .track-row .vol, .stem-row .vol { height: 24px; }
   .rail-btn { width: 36px; height: 32px; }
   #sidebar-rail { flex-basis: 44px; }
   #main.sidebar-collapsed.sidebar-peek #sidebar { left: 44px; }
@@ -439,3 +439,28 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- original recording (stems.js) ---------- */
+
+#stem-wrap { display: inline-flex; align-items: center; gap: 6px; }
+#stem-wrap[hidden] { display: none; }
+#stem {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+#stem:hover:not(:disabled), #stem:focus { border-color: var(--accent); outline: none; }
+#stem:disabled { opacity: 0.4; cursor: default; }
+#stem-row[hidden] { display: none; }
+.stem-row { border-left-color: var(--accent); background: var(--panel-2); }
+.stem-row .chip { background: var(--accent); border-radius: 2px; }
+#tabvol-wrap { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: 12px; }
+#tabvol { width: 70px; accent-color: var(--accent); }
+@media (pointer: coarse) {
+  #stem { min-height: 36px; }
+  #tabvol { width: 90px; height: 28px; }
+}

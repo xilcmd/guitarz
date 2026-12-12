@@ -44,6 +44,7 @@
   Guitarz.transport.init(api, catalog.fonts, chosen ? chosen.file : null);
   Guitarz.fretboard.init(api); // after conductor.init: needs its track colors
   Guitarz.sidebar.init(api);
+  Guitarz.stems.init(api);
   Guitarz.explorer.init((file) => Guitarz.conductor.loadFile(file));
 
   // Deep link: /?open=<relative path> auto-loads a song. Useful for

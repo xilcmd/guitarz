@@ -10,6 +10,7 @@ root, hidden entries excluded.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from urllib.parse import quote
 
@@ -40,6 +41,13 @@ SOUNDFONT_URL_PREFIX = "/vendor/alphatab/soundfont/"
 #: Default-font preference order: the richer MuseScore General first, then the
 #: tiny sonivox font that alphaTab ships and fetch_vendor.sh always downloads.
 DEFAULT_SOUNDFONTS = ("MuseScore_General.sf3", "sonivox.sf2")
+
+#: Stems a song's recording may have (midiCVT's ``<song>.stems/<name>.mp3``),
+#: in the order the "Original" menu lists them: the whole song first.
+STEM_NAMES = ("mix", "guitar", "bass", "drums", "vocals", "piano", "other")
+
+#: Folder-name suffix of a tab's stems; such folders are not listed by browse.
+STEMS_SUFFIX = ".stems"
 
 
 
@@ -126,6 +134,8 @@ def create_app(root: Path, soundfont_dir: Path | None = None) -> FastAPI:
                 continue
             rel = entry.relative_to(root).as_posix()
             if entry.is_dir():
+                if entry.name.endswith(STEMS_SUFFIX):
+                    continue  # a tab's recording (midiCVT), not a folder of songs
                 dirs.append({"name": entry.name, "path": rel})
             elif entry.suffix.lower() in EXTENSIONS:
                 files.append({"name": entry.name, "path": rel, "size": entry.stat().st_size})
@@ -156,6 +166,88 @@ def create_app(root: Path, soundfont_dir: Path | None = None) -> FastAPI:
         if not target.is_file() or target.suffix.lower() not in EXTENSIONS:
             raise HTTPException(status_code=404, detail="file not found")
         return FileResponse(target, media_type="application/octet-stream", filename=target.name)
+
+    def tab_path(path: str) -> Path:
+        """Resolve a tab path for the companion endpoints.
+
+        Args:
+            path: root-relative path of a Guitar Pro file.
+
+        Returns:
+            The tab's canonical path (the file itself need not exist).
+
+        Raises:
+            HTTPException: 400/403 from ``resolve_safe``; 404 for a path
+                without a Guitar Pro extension.
+        """
+        target = resolve_safe(path)
+        if target.suffix.lower() not in EXTENSIONS:
+            raise HTTPException(status_code=404, detail="not a tab")
+        return target
+
+    @app.get("/api/companion")
+    def companion(path: str = Query(...)) -> dict:
+        """Describe a tab's recording: its beat map and the stems it has.
+
+        midiCVT writes ``<song>.sync.json`` (the real time, in seconds, of
+        every beat of the tab, which runs at one steady tempo) and
+        ``<song>.stems/``. The frontend uses the beat map to keep a stem in
+        time with the tab. A beat map that is not format 1 with a list of
+        numbers counts as missing, so a broken file only hides the menu.
+
+        Args:
+            path: root-relative path of the tab.
+
+        Returns:
+            ``{"version": 1, "tempo": <bpm>, "beats": [seconds],
+            "stems": [names in STEM_NAMES order]}``.
+
+        Raises:
+            HTTPException: 400/403 from the path guard; 404 when the tab has
+                no usable companion.
+        """
+        target = tab_path(path)
+        sync = resolve_safe(target.with_suffix(".sync.json").relative_to(root).as_posix())
+        try:
+            data = json.loads(sync.read_text(encoding="utf-8"))
+            beats = data["beats"]
+            ok = (data.get("version") == 1 and isinstance(beats, list)
+                  and all(isinstance(b, (int, float)) for b in beats))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            ok = False
+        if not ok:
+            raise HTTPException(status_code=404, detail="no companion")
+        folder = target.with_suffix(STEMS_SUFFIX)
+        stems = [n for n in STEM_NAMES if (folder / f"{n}.mp3").is_file()]
+        return {"version": 1, "tempo": data.get("tempo"), "beats": beats, "stems": stems}
+
+    @app.get("/api/stem")
+    def stem(path: str = Query(...), name: str = Query(...)) -> FileResponse:
+        """Serve one stem of a tab's recording as MP3.
+
+        ``name`` only picks from :data:`STEM_NAMES`; it never becomes a path
+        by itself. The resolved file goes through the root guard again, so a
+        stems folder that is a symlink to elsewhere is refused.
+
+        Args:
+            path: root-relative path of the tab.
+            name: one of :data:`STEM_NAMES`.
+
+        Returns:
+            The MP3 file.
+
+        Raises:
+            HTTPException: 400/403 from the path guard; 404 for an unknown
+                name or a stem the song does not have.
+        """
+        if name not in STEM_NAMES:
+            raise HTTPException(status_code=404, detail="unknown stem")
+        target = tab_path(path)
+        rel = (target.with_suffix(STEMS_SUFFIX) / f"{name}.mp3").relative_to(root)
+        mp3 = resolve_safe(rel.as_posix())
+        if not mp3.is_file():
+            raise HTTPException(status_code=404, detail="stem not found")
+        return FileResponse(mp3, media_type="audio/mpeg")
 
     @app.get("/api/soundfonts")
     def soundfonts() -> dict:

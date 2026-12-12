@@ -160,6 +160,104 @@ class TestPathHardening:
         assert client.get("/api/browse", params={"path": "link"}).status_code == 403
 
 
+def _companion(music_root: Path, stems=("mix", "guitar")) -> None:
+    """Give ``band/riff.gp5`` a midiCVT companion: beat map plus stem MP3s.
+
+    Args:
+        music_root: the disposable music root.
+        stems: stem names to create as small fake MP3 files.
+    """
+    (music_root / "band" / "riff.sync.json").write_text(
+        '{"version": 1, "tempo": 120, "beats": [-2.0, -1.5, -1.0, -0.5, 0.0, 0.5]}'
+    )
+    folder = music_root / "band" / "riff.stems"
+    folder.mkdir()
+    for name in stems:
+        (folder / f"{name}.mp3").write_bytes(b"ID3-" + name.encode())
+
+
+class TestCompanion:
+    """``GET /api/companion`` and ``GET /api/stem``: a song's recording.
+
+    midiCVT writes ``<song>.sync.json`` (the real time of every beat of the
+    tab) and ``<song>.stems/<stem>.mp3`` beside a tab. guitarz plays one stem
+    in time with the tab, so it needs both, and nothing else in the root.
+    """
+
+    def test_companion_lists_beats_and_stems_in_menu_order(self, client, music_root):
+        """The beat map comes back as is, with the stems found, in a fixed
+        order (mix first), whatever order the folder lists them in."""
+        _companion(music_root, stems=("vocals", "guitar", "mix", "bass"))
+        data = client.get("/api/companion", params={"path": "band/riff.gp5"}).json()
+        assert data["beats"] == [-2.0, -1.5, -1.0, -0.5, 0.0, 0.5]
+        assert data["tempo"] == 120
+        assert data["stems"] == ["mix", "guitar", "bass", "vocals"]
+
+    def test_song_without_companion_is_404(self, client):
+        """Most songs have no recording: 404, and the menu stays hidden."""
+        res = client.get("/api/companion", params={"path": "band/riff.gp5"})
+        assert res.status_code == 404
+
+    def test_broken_beat_map_is_404(self, client, music_root):
+        """A beat map that is not version 1 with a list of numbers counts as
+        missing, so a broken file cannot break the player."""
+        _companion(music_root)
+        (music_root / "band" / "riff.sync.json").write_text('{"beats": "nope"}')
+        res = client.get("/api/companion", params={"path": "band/riff.gp5"})
+        assert res.status_code == 404
+
+    def test_companion_needs_a_tab_path(self, client, music_root):
+        """Only a tab's companion is looked up: asking for a .txt path is 404."""
+        _companion(music_root)
+        res = client.get("/api/companion", params={"path": "band/notes.txt"})
+        assert res.status_code == 404
+
+    def test_stem_is_served_as_mp3(self, client, music_root):
+        """A listed stem downloads as audio/mpeg with its exact bytes."""
+        _companion(music_root)
+        res = client.get("/api/stem", params={"path": "band/riff.gp5", "name": "guitar"})
+        assert res.status_code == 200
+        assert res.headers["content-type"] == "audio/mpeg"
+        assert res.content == b"ID3-guitar"
+
+    def test_stem_name_must_be_known(self, client, music_root):
+        """The name picks from a fixed list; anything else, such as a path,
+        is 404 — the name never builds a path by itself."""
+        _companion(music_root)
+        for name in ("../../README", "notes", "", "guitar.mp3"):
+            res = client.get("/api/stem", params={"path": "band/riff.gp5", "name": name})
+            assert res.status_code == 404, name
+
+    def test_missing_stem_is_404(self, client, music_root):
+        """A known stem name that the song does not have is 404."""
+        _companion(music_root)
+        res = client.get("/api/stem", params={"path": "band/riff.gp5", "name": "drums"})
+        assert res.status_code == 404
+
+    def test_traversal_is_403(self, client):
+        """The tab path goes through the same guard as /api/file."""
+        res = client.get("/api/stem", params={"path": "../outside.gp5", "name": "mix"})
+        assert res.status_code == 403
+        res = client.get("/api/companion", params={"path": "../outside.gp5"})
+        assert res.status_code == 403
+
+    def test_stems_folder_escaping_by_symlink_is_403(self, client, music_root, tmp_path_factory):
+        """A stems folder that is a symlink to outside the root is refused."""
+        _companion(music_root, stems=())
+        outside = tmp_path_factory.mktemp("outside")
+        (outside / "mix.mp3").write_bytes(b"outside")
+        (music_root / "band" / "riff.stems").rmdir()
+        (music_root / "band" / "riff.stems").symlink_to(outside)
+        res = client.get("/api/stem", params={"path": "band/riff.gp5", "name": "mix"})
+        assert res.status_code == 403
+
+    def test_stems_folders_are_hidden_from_browse(self, client, music_root):
+        """``riff.stems/`` belongs to the tab; the explorer does not list it."""
+        _companion(music_root)
+        data = client.get("/api/browse", params={"path": "band"}).json()
+        assert [d["name"] for d in data["dirs"]] == ["nested"]
+
+
 class TestStaticFrontend:
     """The SPA is served from the root path."""
 

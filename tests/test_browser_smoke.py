@@ -137,6 +137,36 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+def _add_companion(tab: Path) -> None:
+    """Give a tab a midiCVT-style recording: a beat map and a guitar MP3.
+
+    The beat map is steady at the tab's own tempo, offset so bar 2 starts
+    at 1.0 s in the "recording" (a 40 s tone made by ffmpeg). Skipped when
+    ffmpeg is missing; the stem test then skips too.
+
+    Args:
+        tab: the copied sample tab inside the served root.
+    """
+    if shutil.which("ffmpeg") is None:
+        return
+    import guitarpro
+
+    tempo = guitarpro.parse(str(tab)).tempo
+    gap = 60.0 / tempo
+    beats = [round(1.0 + (j - 4) * gap, 4) for j in range(400)]
+    tab.with_suffix(".sync.json").write_text(
+        json.dumps({"version": 1, "tempo": tempo, "beats": beats})
+    )
+    folder = tab.with_suffix(".stems")
+    folder.mkdir()
+    for name in ("mix", "guitar"):
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=40",
+             "-b:a", "64k", str(folder / f"{name}.mp3")],
+            check=True,
+        )
+
+
 @pytest.fixture(scope="module")
 def live_server(tmp_path_factory):
     """Serve the real app (rooted at a copy of the sample song) in a thread.
@@ -153,6 +183,7 @@ def live_server(tmp_path_factory):
         shutil.copy(sample, root / sample.name)
     if COLLECTION_GP7 is not None:
         shutil.copy(COLLECTION_GP7, root / "collection-gp7.gp")
+    _add_companion(root / SAMPLE_GP.name)
     port = _free_port()
     server = uvicorn.Server(
         uvicorn.Config(
@@ -918,6 +949,97 @@ def test_sidebar_resize_handle(live_server):
                 await _mouse(cdp, "mouseReleased", h["x"], h["y"], button="left", clickCount=count)
             await asyncio.sleep(0.3)
             assert (await width(cdp))["w"] == 290
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg for the test MP3")
+def test_original_recording_plays_in_time(live_server):
+    """A midiCVT tab can play its recording under the tab, in time.
+
+    Spec: (1) a tab with a companion shows the "Original" menu with Off and
+    the stems it has; (2) choosing a stem holds transpose at +0 (a recording
+    cannot be transposed, so a transposed tab would clash) and disables the
+    stepper, and Off gives the old value back; (3) while playing, the stem
+    plays and stays within 150 ms of where the beat map says the cursor is,
+    also at half speed; (4) pause pauses it; (5) the tab-volume slider sets
+    the synth volume; (6) a tab without a companion hides the menu; (7) a
+    chosen stem gets an "Original" row in the Tracks list whose volume and
+    mute set the stem's own volume (a Web Audio gain: iPads ignore the
+    audio element's volume), and the row goes away with Off.
+    """
+
+    async def scenario():
+        async with chrome_page(_song_url(live_server)) as cdp:
+            await wait_ready(cdp)
+            await asyncio.sleep(1)  # companion fetch
+            menu = json.loads(await cdp.js("""JSON.stringify({
+                hidden: document.getElementById('stem-wrap').hidden,
+                options: [...document.getElementById('stem').options].map(o => o.value)})"""))
+            assert not menu["hidden"], menu
+            assert menu["options"] == ["", "mix", "guitar"], menu
+
+            await cdp.js("Guitarz.conductor.applyTranspose(2)")
+            await cdp.js("""(() => { const s = document.getElementById('stem');
+                s.value = 'guitar'; s.dispatchEvent(new Event('change')); })()""")
+            for _ in range(20):
+                await asyncio.sleep(0.5)
+                if await cdp.js("Guitarz.stems.audio.src.startsWith('blob:')"):
+                    break
+            held = json.loads(await cdp.js("""JSON.stringify({
+                t: Guitarz.conductor.state.transpose,
+                up: document.getElementById('btn-transpose-up').disabled})"""))
+            assert held == {"t": 0, "up": True}, held
+
+            row = json.loads(await cdp.js("""JSON.stringify({
+                hidden: document.getElementById('stem-row').hidden,
+                name: document.querySelector('#stem-row .tname').textContent})"""))
+            assert row == {"hidden": False, "name": "Original: Guitar"}, row
+            gain = "Guitarz.stems.gain().gain.value"
+            await cdp.js("""(() => { const v = document.getElementById('stem-vol');
+                v.value = '40'; v.dispatchEvent(new Event('input')); })()""")
+            assert abs(await cdp.js(gain) - 0.4) < 0.01
+            await cdp.js("document.getElementById('stem-mute').click()")
+            assert await cdp.js(gain) == 0
+            await cdp.js("document.getElementById('stem-mute').click()")
+            assert abs(await cdp.js(gain) - 0.4) < 0.01
+
+            drift = """JSON.stringify((() => {
+                const api = Guitarz.conductor.state.api, a = Guitarz.stems.audio;
+                return {paused: a.paused, at: a.currentTime,
+                        diff: Math.abs(a.currentTime - Guitarz.stems.audioTime(api.tickPosition))};
+            })())"""
+            await cdp.js("document.getElementById('btn-play').click()", gesture=True)
+            await asyncio.sleep(6)
+            got = json.loads(await cdp.js(drift))
+            assert not got["paused"] and got["at"] > 2, got
+            assert got["diff"] < 0.15, got
+
+            await cdp.js("Guitarz.conductor.state.api.playbackSpeed = 0.5")
+            await asyncio.sleep(5)
+            got = json.loads(await cdp.js(drift))
+            assert not got["paused"] and got["diff"] < 0.15, got
+
+            await cdp.js("document.getElementById('btn-play').click()", gesture=True)
+            await asyncio.sleep(1)
+            assert await cdp.js("Guitarz.stems.audio.paused"), "pause did not pause the stem"
+
+            await cdp.js("""(() => { const v = document.getElementById('tabvol');
+                v.value = '30'; v.dispatchEvent(new Event('input')); })()""")
+            assert abs(await cdp.js("Guitarz.conductor.state.api.masterVolume") - 0.3) < 0.01
+
+            await cdp.js("""(() => { const s = document.getElementById('stem');
+                s.value = ''; s.dispatchEvent(new Event('change')); })()""")
+            back = json.loads(await cdp.js("""JSON.stringify({
+                t: Guitarz.conductor.state.transpose,
+                up: document.getElementById('btn-transpose-up').disabled})"""))
+            assert back == {"t": 2, "up": False}, back
+            assert await cdp.js("document.getElementById('stem-row').hidden"), "row stayed"
+
+            await cdp.js(f"Guitarz.conductor.loadFile({{path: {json.dumps(DROPD_GP.name)}, name: 'x'}})")
+            await wait_ready(cdp)
+            await asyncio.sleep(1)
+            assert await cdp.js("document.getElementById('stem-wrap').hidden"), "menu stayed"
 
     asyncio.run(scenario())
 

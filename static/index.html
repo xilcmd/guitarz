@@ -35,6 +35,13 @@
     <button id="btn-transpose-auto" class="tbtn toggle small" title="Set transpose from each song's tuning (e.g. Eb tuning → +1, so a standard-tuned guitar matches)">auto</button>
   </span>
   <select id="soundfont" title="Playback SoundFont (instrument sounds)" disabled></select>
+  <span id="stem-wrap" hidden>
+    <select id="stem" title="Play the original recording (a midiCVT stem) under the tab; transpose stays at +0 while it plays" aria-label="Original recording"></select>
+    <label id="tabvol-wrap" title="Volume of the tab's own sound">
+      <span>tab</span>
+      <input id="tabvol" type="range" min="0" max="100" step="5" value="100" aria-label="Tab volume">
+    </label>
+  </span>
   <button id="btn-fretboard" class="tbtn toggle" title="Show/hide the fretboard pane">fretboard</button>
   <div id="position">
     <span id="pos-bar">bar –</span>
@@ -85,6 +92,11 @@
     </section>
     <section id="trackrail">
       <h2>Tracks</h2>
+      <div id="stem-row" class="stem-row" hidden>
+        <span class="tname"><span class="chip"></span><span id="stem-label">Original</span></span>
+        <button id="stem-mute" class="btn-mute" type="button" title="Mute the original recording">M</button>
+        <input id="stem-vol" class="vol" type="range" min="0" max="100" step="1" value="100" aria-label="Original recording volume">
+      </div>
       <div id="tracks"><p class="hint">Load a song to see its tracks.</p></div>
     </section>
   </aside>
@@ -167,6 +179,7 @@
 <script src="js/transport.js"></script>
 <script src="js/fretboard.js"></script>
 <script src="js/sidebar.js"></script>
+<script src="js/stems.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

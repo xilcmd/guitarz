@@ -53,6 +53,14 @@ hardware or drivers needed.
   the score while you hover the strip. Drag the column's edge to resize it
   (200px to half the window; arrow keys work on the focused edge; double-click
   resets). All of this is remembered per browser.
+- **Original recording** — a tab made by midiCVT can play the real song under the
+  tab: pick the whole song or one stem (guitar, bass, drums, vocals) in the
+  "Original" menu and hear it with the tab's own sound, to find where the tab is
+  wrong. Loop and speed work as usual (slow speed keeps the pitch); a small
+  slider sets the tab's volume, and an "Original" row at the top of the Tracks
+  list sets the recording's own volume and mute. The stem follows the cursor through midiCVT's
+  beat map (`<song>.sync.json`, `<song>.stems/` beside the tab), so a band that
+  speeds up stays in time. Transpose is held at +0 while it plays. Server only.
 - **iPad friendly** — on a narrow screen the transport bar wraps onto a second
   row instead of running off the edge, and on touch screens the buttons grow to
   finger size. Works upright and sideways.
