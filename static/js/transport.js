@@ -176,7 +176,17 @@
     const apply = Guitarz.conductor.applyTranspose;
     btnTransposeDown.onclick = () => apply(Guitarz.conductor.state.transpose - 1);
     btnTransposeUp.onclick = () => apply(Guitarz.conductor.state.transpose + 1);
-    transposeVal.onclick = () => apply(0);
+    transposeVal.onclick = () => {
+      if (!Guitarz.conductor.state.transposeHeld) apply(0);
+    };
+    // A recording under the tab holds transpose at +0 (see stems.js).
+    document.addEventListener("guitarz:transpose-held", (e) => {
+      btnTransposeDown.disabled = e.detail;
+      btnTransposeUp.disabled = e.detail;
+      transposeVal.title = e.detail
+        ? "Held at +0 while the original recording plays"
+        : "Click to reset to original key";
+    });
 
     btnTransposeAuto.classList.toggle("on", Guitarz.conductor.state.autoTranspose);
     btnTransposeAuto.onclick = () =>

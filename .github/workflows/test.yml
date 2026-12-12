@@ -38,5 +38,9 @@ jobs:
       - name: Fetch alphaTab for the browser tests
         if: runner.os == 'Linux'
         run: ./scripts/fetch_vendor.sh --core
+      # The stem-playback smoke test makes its test MP3 with ffmpeg.
+      - name: Install ffmpeg for the browser tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - name: Run tests
         run: pytest tests/ -v --tb=short -rs
