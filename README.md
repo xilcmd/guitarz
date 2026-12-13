@@ -29,7 +29,7 @@ hardware or drivers needed.
   Eb song's open low string reads "E". With `auto` off, the transpose you set stays
   the same when you switch songs.
 - **SoundFont menu** — pick the instrument sounds from the transport bar and compare
-  them on the same song: MuseScore General (default), GeneralUser GS, or the tiny
+  them on the same song: GeneralUser GS (default), MuseScore General, or the tiny
   Sonivox fallback. Switching reloads the synth in place (song, loop, speed and
   transpose are kept) and the choice is remembered per browser. Any `.sf2`/`.sf3`
   dropped into `static/vendor/alphatab/soundfont/` appears in the menu too.

@@ -343,17 +343,28 @@ class TestSoundfonts:
             "My Font.sf2": "/vendor/alphatab/soundfont/My%20Font.sf2",
         }
 
-    def test_default_prefers_musescore(self, music_root, tmp_path):
-        """MuseScore General is the default whenever it is installed."""
+    def test_default_prefers_generaluser(self, music_root, tmp_path):
+        """GeneralUser GS is the default whenever it is installed.
+
+        MuseScore General's guitars play about 4.5x quieter than its bass
+        (a midiCVT rhythm guitar was almost silent next to the bass), and
+        its compressed .sf3 samples play choppy on an iPad. GeneralUser GS
+        has neither problem.
+        """
         client = self._client(
             music_root, tmp_path / "sf",
             "sonivox.sf2", "MuseScore_General.sf3", "GeneralUser-GS.sf2",
         )
+        assert client.get("/api/soundfonts").json()["default"] == "GeneralUser-GS.sf2"
+
+    def test_default_falls_back_to_musescore(self, music_root, tmp_path):
+        """Without GeneralUser GS, the richer MuseScore General comes next."""
+        client = self._client(music_root, tmp_path / "sf", "MuseScore_General.sf3", "sonivox.sf2")
         assert client.get("/api/soundfonts").json()["default"] == "MuseScore_General.sf3"
 
     def test_default_falls_back_to_sonivox(self, music_root, tmp_path):
-        """Without MuseScore, the always-vendored sonivox font is the default."""
-        client = self._client(music_root, tmp_path / "sf", "GeneralUser-GS.sf2", "sonivox.sf2")
+        """With neither big font, the always-vendored sonivox font is the default."""
+        client = self._client(music_root, tmp_path / "sf", "Alpha.sf2", "sonivox.sf2")
         assert client.get("/api/soundfonts").json()["default"] == "sonivox.sf2"
 
     def test_default_falls_back_to_first_font(self, music_root, tmp_path):
