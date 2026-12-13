@@ -38,9 +38,11 @@ SOUNDFONT_DIR = STATIC_DIR / "vendor" / "alphatab" / "soundfont"
 #: URL prefix at which the static mount exposes :data:`SOUNDFONT_DIR`.
 SOUNDFONT_URL_PREFIX = "/vendor/alphatab/soundfont/"
 
-#: Default-font preference order: the richer MuseScore General first, then the
-#: tiny sonivox font that alphaTab ships and fetch_vendor.sh always downloads.
-DEFAULT_SOUNDFONTS = ("MuseScore_General.sf3", "sonivox.sf2")
+#: Default-font preference order: GeneralUser GS first (MuseScore General's
+#: guitars play far quieter than its bass, and its .sf3 samples are choppy on
+#: an iPad), then MuseScore General, then the tiny sonivox font that alphaTab
+#: ships and fetch_vendor.sh always downloads.
+DEFAULT_SOUNDFONTS = ("GeneralUser-GS.sf2", "MuseScore_General.sf3", "sonivox.sf2")
 
 #: Stems a song's recording may have (midiCVT's ``<song>.stems/<name>.mp3``),
 #: in the order the "Original" menu lists them: the whole song first.
