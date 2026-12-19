@@ -254,6 +254,12 @@ gpinfo "some song.gp5" other.gp  # individual files
 
 Corrupt or non-GP files produce a stderr diagnostic and never abort the scan.
 
+`gpinfo --header <paths>` dumps the full header of GP3/GP4/GP5 files: format
+marker, all score credits, notice, lyrics, tempo, key, page setup, and a track
+summary. It shows only the fields that the file's format version really stores.
+Add `--json` for machine-readable output. GPX and GP7/8 files are reported as
+errors, because PyGuitarPro cannot read them.
+
 `gpinfo --fix-ext <paths>` reports files whose extension mismatches their actual
 content version (e.g. a GP5 binary named `.gp3`) — dry run by default, add
 `--apply` to rename. GP7/8 files keep the standard `.gp` extension on purpose:

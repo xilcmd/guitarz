@@ -96,6 +96,189 @@ def read_gp_info(path: Path | str) -> GPInfo:
     raise ValueError(f"{path.name}: not a recognizable Guitar Pro file")
 
 
+def _parse_legacy(path: Path) -> guitarpro.models.Song:
+    """Parse a binary GP3/GP4/GP5 file, normalizing every failure.
+
+    Args:
+        path: file whose leading marker already matched the legacy format.
+
+    Returns:
+        The parsed song.
+
+    Raises:
+        ValueError: if PyGuitarPro cannot parse the file (truncated/corrupt).
+    """
+    try:
+        return guitarpro.parse(str(path))
+    except Exception as exc:  # pyguitarpro raises assorted exception types
+        raise ValueError(f"{path.name}: unparseable legacy Guitar Pro file: {exc}") from exc
+
+
+def read_gp_header(path: Path | str) -> dict:
+    """Read every header field that a GP3, GP4, or GP5 file stores.
+
+    A key is present only when the file's format version really stores that
+    field. PyGuitarPro fills unstored fields with defaults (a GP3 song still
+    has a ``pageSetup``), so reporting them would pass invented values off as
+    file content. A stored but blank text field stays in the result as ``""``.
+
+    Args:
+        path: file to inspect.
+
+    Returns:
+        A JSON-serializable dict of header fields, in file order.
+
+    Raises:
+        ValueError: if the file is not a readable GP3-GP5 file.
+        OSError: if the file cannot be read at all.
+    """
+    path = Path(path)
+    with open(path, "rb") as f:
+        head = f.read(32)
+    if _LEGACY_MAGIC not in head:
+        info = read_gp_info(path)  # raises ValueError when not a Guitar Pro file at all
+        raise ValueError(f"{path.name}: header dump reads GP3-GP5 only, this is {info.version}")
+
+    song = _parse_legacy(path)
+    version = tuple(song.versionTuple)
+    major = version[0]
+    header: dict = {
+        "path": str(path),
+        "marker": head[1 : 1 + head[0]].decode("ascii", "replace"),
+        "version": "Guitar Pro {}.{}{}".format(*version),
+        "title": song.title,
+        "subtitle": song.subtitle,
+        "artist": song.artist,
+        "album": song.album,
+        "words": song.words,
+    }
+    if major >= 5:  # GP3/GP4 store one credit; PyGuitarPro copies words into music
+        header["music"] = song.music
+    header.update(
+        copyright=song.copyright,
+        tab=song.tab,
+        instructions=song.instructions,
+        notice=list(song.notice),
+    )
+    if major < 5:  # GP5 moved triplet feel from the song to each measure
+        header["triplet_feel"] = song.measureHeaders[0].tripletFeel.name if song.measureHeaders else "none"
+    if major >= 4:
+        header["lyrics_track"] = song.lyrics.trackChoice
+        header["lyrics"] = [
+            {"measure": line.startingMeasure, "text": line.lyrics} for line in song.lyrics.lines if line.lyrics
+        ]
+    if major >= 5:
+        margin = song.pageSetup.pageMargin
+        header["page_setup"] = {
+            "width": song.pageSetup.pageSize.x,
+            "height": song.pageSetup.pageSize.y,
+            "margins": {"left": margin.left, "right": margin.right, "top": margin.top, "bottom": margin.bottom},
+            "score_size": song.pageSetup.scoreSizeProportion,
+        }
+        header["tempo_name"] = song.tempoName
+    header["tempo"] = song.tempo
+    if version > (5, 0, 0):
+        header["hide_tempo"] = song.hideTempo
+    header["key"] = song.key.name
+    if major >= 5:
+        header["master_reverb"] = song.masterEffect.reverb
+    if version > (5, 0, 0):
+        header["master_volume"] = song.masterEffect.volume
+    header["measure_count"] = len(song.measureHeaders)
+    header["track_count"] = len(song.tracks)
+    header["tracks"] = [
+        {
+            "number": t.number,
+            "name": t.name,
+            "strings": len(t.strings),
+            "tuning": [s.value for s in t.strings],
+            "frets": t.fretCount,
+            "instrument": t.channel.instrument,
+            "percussion": t.isPercussionTrack,
+        }
+        for t in song.tracks
+    ]
+    return header
+
+
+#: Scalar header keys and their display labels, in print order.
+_HEADER_LABELS = {
+    "marker": "Marker",
+    "version": "Version",
+    "title": "Title",
+    "subtitle": "Subtitle",
+    "artist": "Artist",
+    "album": "Album",
+    "words": "Words",
+    "music": "Music",
+    "copyright": "Copyright",
+    "tab": "Tab by",
+    "instructions": "Instructions",
+    "triplet_feel": "Triplet feel",
+    "tempo_name": "Tempo name",
+    "tempo": "Tempo",
+    "hide_tempo": "Hide tempo",
+    "key": "Key",
+    "master_reverb": "Master reverb",
+    "master_volume": "Master volume",
+    "lyrics_track": "Lyrics track",
+    "measure_count": "Measures",
+    "track_count": "Tracks",
+}
+
+
+def _print_header(header: dict) -> None:
+    """Print one header dict as labeled lines.
+
+    Args:
+        header: a result of :func:`read_gp_header`. Absent keys print nothing.
+    """
+    print(header["path"])
+    for key, label in _HEADER_LABELS.items():
+        if key in header:
+            value = header[key]
+            print(f"  {label:<14}: {'-' if value == '' else value}")
+    for line in header["notice"]:
+        print(f"  {'Notice':<14}: {line}")
+    for line in header.get("lyrics", []):
+        print(f"  {'Lyrics':<14}: measure {line['measure']}: {line['text']}")
+    if "page_setup" in header:
+        page = header["page_setup"]
+        margins = page["margins"]
+        print(
+            f"  {'Page setup':<14}: {page['width']} x {page['height']}, score {page['score_size']}, margins "
+            f"L{margins['left']} R{margins['right']} T{margins['top']} B{margins['bottom']}"
+        )
+    for t in header["tracks"]:
+        kind = "percussion" if t["percussion"] else f"instrument {t['instrument']}"
+        print(
+            f"  Track {t['number']:<8}: {t['name']} ({kind}, {t['strings']} strings, "
+            f"{t['frets']} frets, tuning {t['tuning']})"
+        )
+
+
+def _dump_headers(files: list[Path], as_json: bool) -> None:
+    """Print the full header of each file, reporting failures per file.
+
+    Args:
+        files: candidate files (already collected/deduplicated).
+        as_json: True → one JSON array; False → labeled text blocks.
+    """
+    headers: list[dict] = []
+    for f in files:
+        try:
+            headers.append(read_gp_header(f))
+        except (ValueError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+    if as_json:
+        print(json.dumps(headers, indent=2))
+        return
+    for i, header in enumerate(headers):
+        if i:
+            print()
+        _print_header(header)
+
+
 def _read_legacy(path: Path) -> GPInfo:
     """Extract metadata from a binary GP3/GP4/GP5 file via PyGuitarPro.
 
@@ -113,10 +296,7 @@ def _read_legacy(path: Path) -> GPInfo:
     Raises:
         ValueError: if PyGuitarPro cannot parse the file (truncated/corrupt).
     """
-    try:
-        song = guitarpro.parse(str(path))
-    except Exception as exc:  # pyguitarpro raises assorted exception types
-        raise ValueError(f"{path.name}: unparseable legacy Guitar Pro file: {exc}") from exc
+    song = _parse_legacy(path)
     major, minor, patch = song.versionTuple
     return GPInfo(
         path=path,
@@ -283,7 +463,16 @@ def main() -> None:
         action="store_true",
         help="with --fix-ext: actually perform the renames instead of printing the plan",
     )
+    parser.add_argument(
+        "--header",
+        action="store_true",
+        help="dump every header field of GP3-GP5 files (other formats are reported as errors)",
+    )
     args = parser.parse_args()
+
+    if args.header:
+        _dump_headers(_collect(args.paths), as_json=args.json)
+        return
 
     if args.fix_ext:
         _fix_extensions(_collect(args.paths), apply=args.apply)

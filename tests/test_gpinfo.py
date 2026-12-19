@@ -237,3 +237,151 @@ class TestFixExt:
         captured = capsys.readouterr()
         assert lying.exists(), "collision must leave the source untouched"
         assert "song.gp5" in captured.out + captured.err  # skip is reported
+
+
+def make_rich_legacy(tmp_path: Path, version: tuple, suffix: str) -> Path:
+    """Write a legacy fixture with every score-information field filled in.
+
+    Args:
+        tmp_path: directory to write into.
+        version: PyGuitarPro version tuple, e.g. ``(5, 1, 0)``.
+        suffix: file extension including dot.
+
+    Returns:
+        Path of the written fixture.
+    """
+    song = guitarpro.models.Song()
+    song.title = "Rich Title"
+    song.subtitle = "Rich Subtitle"
+    song.artist = "Rich Artist"
+    song.album = "Rich Album"
+    song.words = "Rich Words"
+    song.music = "Rich Music"
+    song.copyright = "Rich Copyright"
+    song.tab = "Rich Tabber"
+    song.instructions = "Rich Instructions"
+    song.notice = ["Notice one", "Notice two"]
+    song.tempo = 97
+    song.key = guitarpro.models.KeySignature.GMajor
+    song.lyrics.trackChoice = 1
+    song.lyrics.lines[0].startingMeasure = 3
+    song.lyrics.lines[0].lyrics = "la la la"
+    path = tmp_path / f"rich{suffix}"
+    guitarpro.write(song, str(path), version=version)
+    return path
+
+
+class TestHeader:
+    """``read_gp_header`` and ``--header``: the full GP3-GP5 header dump.
+
+    The contract that matters: a key is present only when the format really
+    stores that field, so PyGuitarPro's invented defaults are never reported
+    as if they came from the file.
+    """
+
+    @pytest.mark.parametrize(
+        ("version", "suffix", "marker"),
+        [
+            ((3, 0, 0), ".gp3", "FICHIER GUITAR PRO v3.00"),
+            ((4, 0, 6), ".gp4", "FICHIER GUITAR PRO v4.06"),
+            ((5, 1, 0), ".gp5", "FICHIER GUITAR PRO v5.10"),
+        ],
+    )
+    def test_common_fields_in_every_generation(self, tmp_path, version, suffix, marker):
+        """Marker string, score text, tempo, key, and counts come from the file."""
+        header = gpinfo.read_gp_header(make_rich_legacy(tmp_path, version, suffix))
+        assert header["marker"] == marker
+        assert header["title"] == "Rich Title"
+        assert header["subtitle"] == "Rich Subtitle"
+        assert header["artist"] == "Rich Artist"
+        assert header["album"] == "Rich Album"
+        assert header["words"].startswith("Rich Words")  # GP3/GP4 writers append the music credit
+        assert header["copyright"] == "Rich Copyright"
+        assert header["tab"] == "Rich Tabber"
+        assert header["instructions"] == "Rich Instructions"
+        assert header["notice"] == ["Notice one", "Notice two"]
+        assert header["tempo"] == 97
+        assert header["key"] == "GMajor"
+        assert header["measure_count"] == 1
+        assert header["track_count"] == 1
+
+    def test_track_summary(self, tmp_path):
+        """Each track reports its name, strings, tuning, frets, and instrument."""
+        header = gpinfo.read_gp_header(make_rich_legacy(tmp_path, (5, 1, 0), ".gp5"))
+        track = header["tracks"][0]
+        assert track["number"] == 1
+        assert track["name"] == "Track 1"
+        assert track["strings"] == len(track["tuning"])
+        assert track["tuning"] == [64, 59, 55, 50, 45, 40]
+        assert track["frets"] == 24
+        assert track["instrument"] == 25
+        assert track["percussion"] is False
+
+    def test_gp3_omits_fields_it_cannot_store(self, tmp_path):
+        """GP3 has no separate music credit, lyrics, RSE, or page setup."""
+        header = gpinfo.read_gp_header(make_rich_legacy(tmp_path, (3, 0, 0), ".gp3"))
+        for key in ("music", "lyrics", "lyrics_track", "page_setup", "tempo_name", "hide_tempo", "master_reverb"):
+            assert key not in header
+        assert "triplet_feel" in header
+
+    def test_gp4_adds_lyrics(self, tmp_path):
+        """GP4 stores lyrics; only non-empty lines are reported."""
+        header = gpinfo.read_gp_header(make_rich_legacy(tmp_path, (4, 0, 6), ".gp4"))
+        assert header["lyrics_track"] == 1
+        assert header["lyrics"] == [{"measure": 3, "text": "la la la"}]
+        assert "page_setup" not in header
+
+    def test_gp5_adds_its_own_fields(self, tmp_path):
+        """GP5 stores music credit, page setup, tempo name, and master reverb."""
+        header = gpinfo.read_gp_header(make_rich_legacy(tmp_path, (5, 1, 0), ".gp5"))
+        assert header["music"] == "Rich Music"
+        assert header["tempo_name"] == "Moderate"
+        assert header["hide_tempo"] is False
+        assert header["master_reverb"] == 0
+        assert header["master_volume"] == 100
+        assert set(header["page_setup"]) == {"width", "height", "margins", "score_size"}
+        assert "triplet_feel" not in header
+
+    def test_gp500_omits_fields_added_in_gp510(self, tmp_path):
+        """Hide-tempo and master volume exist only from GP 5.10 onward."""
+        header = gpinfo.read_gp_header(make_rich_legacy(tmp_path, (5, 0, 0), ".gp5"))
+        assert "hide_tempo" not in header
+        assert "master_volume" not in header
+        assert "master_reverb" in header
+
+    def test_gpx_is_refused_by_name(self, tmp_path):
+        """GP6 is not a GP3-GP5 file, and the error says which format it is."""
+        path = tmp_path / "song.gpx"
+        path.write_bytes(b"BCFZ" + b"\x00" * 64)
+        with pytest.raises(ValueError, match="Guitar Pro 6"):
+            gpinfo.read_gp_header(path)
+
+    def test_cli_text_dump(self, tmp_path, capsys, monkeypatch):
+        """--header prints labeled fields and leaves out unstored ones."""
+        path = make_rich_legacy(tmp_path, (3, 0, 0), ".gp3")
+        monkeypatch.setattr("sys.argv", ["gpinfo", "--header", str(path)])
+        gpinfo.main()
+        out = capsys.readouterr().out
+        assert "FICHIER GUITAR PRO v3.00" in out
+        assert "Rich Subtitle" in out
+        assert "Notice two" in out
+        assert "Page setup" not in out
+
+    def test_cli_json_dump(self, tmp_path, capsys, monkeypatch):
+        """--header --json emits one complete header object per file."""
+        make_rich_legacy(tmp_path, (5, 1, 0), ".gp5")
+        monkeypatch.setattr("sys.argv", ["gpinfo", "--header", "--json", str(tmp_path)])
+        gpinfo.main()
+        records = json.loads(capsys.readouterr().out)
+        assert len(records) == 1
+        assert records[0]["subtitle"] == "Rich Subtitle"
+
+    def test_cli_bad_file_does_not_stop_the_run(self, tmp_path, capsys, monkeypatch):
+        """A file that fails gets a stderr line; the other files still print."""
+        (tmp_path / "bad.gpx").write_bytes(b"BCFZ" + b"\x00" * 64)
+        make_rich_legacy(tmp_path, (5, 1, 0), ".gp5")
+        monkeypatch.setattr("sys.argv", ["gpinfo", "--header", str(tmp_path)])
+        gpinfo.main()
+        captured = capsys.readouterr()
+        assert "Rich Title" in captured.out
+        assert "bad.gpx" in captured.err
